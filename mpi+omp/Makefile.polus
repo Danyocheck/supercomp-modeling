@@ -1,0 +1,15 @@
+export OMPI_CC  = gcc
+export OMPI_CXX = g++
+
+MPICXX   ?= mpicxx
+CXXFLAGS ?= -O3 -std=c++11 -mcpu=power8
+
+all: mpi+omp
+
+mpi+omp: mpi+omp.cpp
+	$(MPICXX) $(CXXFLAGS) -fopenmp mpi+omp.cpp -o mpi+omp
+
+clean:
+	rm -f mpi+omp
+
+.PHONY: all clean

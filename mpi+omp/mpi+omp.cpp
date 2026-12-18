@@ -160,57 +160,25 @@ int main(int args, char **argv) {
 
     MPI_Barrier(comm);
     double t_start = MPI_Wtime();
-    std::vector<double> thread_time(threads, 0.0);
 
     // u0
-    // #pragma omp parallel for collapse(2) schedule(static)
-    // for (int i = lo[0]; i <= hi[0]; ++i)
-    //     for (int j = lo[1]; j <= hi[1]; ++j)
-    //         for (int k = lo[2]; k <= hi[2]; ++k)
-    //             prev[idx(i, j, k)] = sine[start[0] + i - 1]
-    //                                * sine[start[1] + j - 1]
-    //                                * sine[start[2] + k - 1];
-
-    #pragma omp parallel
-    {
-        int tid = omp_get_thread_num();
-        double begin = omp_get_wtime();
-
-        #pragma omp for collapse(2) schedule(static) nowait
-        for (int i = lo[0]; i <= hi[0]; ++i)
-            for (int j = lo[1]; j <= hi[1]; ++j)
-                for (int k = lo[2]; k <= hi[2]; ++k)
-                    prev[idx(i, j, k)] = sine[start[0] + i - 1]
-                                    * sine[start[1] + j - 1]
-                                    * sine[start[2] + k - 1];
-
-        thread_time[tid] += omp_get_wtime() - begin;
-    }
+    #pragma omp parallel for collapse(2) schedule(static)
+    for (int i = lo[0]; i <= hi[0]; ++i)
+        for (int j = lo[1]; j <= hi[1]; ++j)
+            for (int k = lo[2]; k <= hi[2]; ++k)
+                prev[idx(i, j, k)] = sine[start[0] + i - 1]
+                                   * sine[start[1] + j - 1]
+                                   * sine[start[2] + k - 1];
 
     // u1 (нужны значения u0 у соседей)
     exchange(prev.data());
-    // #pragma omp parallel for collapse(2) schedule(static)
-    // for (int i = lo[0]; i <= hi[0]; ++i)
-    //     for (int j = lo[1]; j <= hi[1]; ++j)
-    //         for (int k = lo[2]; k <= hi[2]; ++k) {
-    //             size_t q = idx(i, j, k);
-    //             curr[q] = prev[q] + tau*tau/2 * laplace(prev.data(), q, hx, hy, hz);
-    //         }
-    #pragma omp parallel
-    {
-        int tid = omp_get_thread_num();
-        double begin = omp_get_wtime();
-
-        #pragma omp for collapse(2) schedule(static) nowait
-        for (int i = lo[0]; i <= hi[0]; ++i)
-            for (int j = lo[1]; j <= hi[1]; ++j)
-                for (int k = lo[2]; k <= hi[2]; ++k) {
-                    size_t q = idx(i, j, k);
-                    curr[q] = prev[q] + tau*tau/2 * laplace(prev.data(), q, hx, hy, hz);
-                }
-
-        thread_time[tid] += omp_get_wtime() - begin;
-    }
+    #pragma omp parallel for collapse(2) schedule(static)
+    for (int i = lo[0]; i <= hi[0]; ++i)
+        for (int j = lo[1]; j <= hi[1]; ++j)
+            for (int k = lo[2]; k <= hi[2]; ++k) {
+                size_t q = idx(i, j, k);
+                curr[q] = prev[q] + tau*tau/2 * laplace(prev.data(), q, hx, hy, hz);
+            }
 
     double error = get_error(prev.data(), sine.data(), at, 0.0);
     error = std::max(error, get_error(curr.data(), sine.data(), at, tau));
@@ -218,53 +186,19 @@ int main(int args, char **argv) {
     // u2, u3, ..., uK
     for (int step = 1; step < K; ++step) {
         exchange(curr.data());
-        // #pragma omp parallel for collapse(2) schedule(static)
-        // for (int i = lo[0]; i <= hi[0]; ++i)
-        //     for (int j = lo[1]; j <= hi[1]; ++j)
-        //         for (int k = lo[2]; k <= hi[2]; ++k) {
-        //             size_t q = idx(i, j, k);
-        //             next[q] = 2*curr[q] - prev[q] + tau*tau * laplace(curr.data(), q, hx, hy, hz);
-        //         }
-        #pragma omp parallel
-        {
-            int tid = omp_get_thread_num();
-            double begin = omp_get_wtime();
-
-            #pragma omp for collapse(2) schedule(static) nowait
-            for (int i = lo[0]; i <= hi[0]; ++i)
-                for (int j = lo[1]; j <= hi[1]; ++j)
-                    for (int k = lo[2]; k <= hi[2]; ++k) {
-                        size_t q = idx(i, j, k);
-                        next[q] = 2 * curr[q] - prev[q]
-                                + tau * tau * laplace(curr.data(), q, hx, hy, hz);
-                    }
-
-            thread_time[tid] += omp_get_wtime() - begin;
-        }
+        #pragma omp parallel for collapse(2) schedule(static)
+        for (int i = lo[0]; i <= hi[0]; ++i)
+            for (int j = lo[1]; j <= hi[1]; ++j)
+                for (int k = lo[2]; k <= hi[2]; ++k) {
+                    size_t q = idx(i, j, k);
+                    next[q] = 2*curr[q] - prev[q] + tau*tau * laplace(curr.data(), q, hx, hy, hz);
+                }
         std::swap(prev, curr);
         std::swap(curr, next);
         error = std::max(error, get_error(curr.data(), sine.data(), at, (step + 1) * tau));
     }
 
     double elapsed = MPI_Wtime() - t_start;
-
-    struct { double time; int rank; } local, fastest;
-    local.time = elapsed;
-    local.rank = rank;
-
-    MPI_Allreduce(&local, &fastest, 1, MPI_DOUBLE_INT, MPI_MINLOC, comm);
-
-    if (rank == fastest.rank) {
-        int slowest_tid = 0;
-        for (int tid = 1; tid < threads; ++tid) {
-            if (thread_time[tid] > thread_time[slowest_tid])
-                slowest_tid = tid;
-        }
-
-        printf("fastest MPI rank=%d, elapsed=%.6f sec, "
-            "slowest OpenMP thread=%d, compute_time=%.6f sec\n",
-            rank, elapsed, slowest_tid, thread_time[slowest_tid]);
-    }
 
     // Собираем на процессе 0 максимум погрешности и максимум времени по всем процессам
     double max_error, max_elapsed;
@@ -281,9 +215,3 @@ int main(int args, char **argv) {
     MPI_Finalize();
     return 0;
 }
-
-
-// N=128, L=(1,1,1), procs=4 (2x2x1), threads=1, K=20, tau=2.255274489022e-03, elapsed=0.163354 sec, max_error=1.122640388651e-06
-// N=128, L=(1,1,1), procs=4 (2x2x1), threads=2, K=20, tau=2.255274489022e-03, elapsed=0.083278 sec, max_error=1.122640388651e-06
-// N=128, L=(1,1,1), procs=4 (2x2x1), threads=4, K=20, tau=2.255274489022e-03, elapsed=0.037433 sec, max_error=1.122640388651e-06
-// N=128, L=(1,1,1), procs=4 (2x2x1), threads=8, K=20, tau=2.255274489022e-03, elapsed=0.029456 sec, max_error=1.122640388651e-06

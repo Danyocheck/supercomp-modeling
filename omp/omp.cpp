@@ -36,6 +36,7 @@ double get_error(const double *u, const double *sine, int N,
                 double exact = sine[i] * sine[j] * sine[k] * ct;
                 double diff = fabs(u[q] - exact);
                 if (diff > error) error = diff;
+            }
     return error;
 }
 

@@ -1,0 +1,15 @@
+CXX      ?= g++
+CXXFLAGS ?= -O3 -std=c++11
+
+all: omp seq
+
+omp: omp.cpp
+	$(CXX) $(CXXFLAGS) -fopenmp omp.cpp -o omp
+
+seq: seq.cpp
+	$(CXX) $(CXXFLAGS) seq.cpp -o seq
+
+clean:
+	rm -f omp seq
+
+.PHONY: all clean

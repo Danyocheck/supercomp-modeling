@@ -1,14 +1,15 @@
 #!/bin/bash
-#SBATCH --job-name=wave_mpi+omp
+#SBATCH --job-name=wave_hybrid
 #SBATCH --partition=low
 #SBATCH --nodes=1
 #SBATCH --ntasks=8
 #SBATCH --cpus-per-task=4
 #SBATCH --exclusive
 #SBATCH --time=00:40:00
-#SBATCH --output=results/mpi+omp.%j.out
-#SBATCH --error=results/mpi+omp.%j.err
+#SBATCH --output=results/hybrid.%j.out
+#SBATCH --error=results/hybrid.%j.err
 
+set -eu
 export OMP_NUM_THREADS="$SLURM_CPUS_PER_TASK"
 
 for P in 1 2 4 8; do

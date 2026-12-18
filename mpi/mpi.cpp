@@ -48,25 +48,17 @@ void exchange(double *u) {
 }
 
 
-double err_in = -1.0;
-int g_best[3] = {0, 0, 0};
-int n_best = 0;
-
-double get_error(const double *u, const double *sine, double at, double t, int layer) {
+double get_error(const double *u, const double *sine, double at, double t) {
     double error = 0.0;
     double ct = cos(at * t);
     for (int i = 1; i <= n[0]; ++i)
         for (int j = 1; j <= n[1]; ++j)
             for (int k = 1; k <= n[2]; ++k) {
-                int gi = start[0] + i - 1, gj = start[1] + j - 1, gk = start[2] + k - 1;
-                double exact = sine[gi] * sine[gj] * sine[gk] * ct;
+                double exact = sine[start[0] + i - 1]
+                             * sine[start[1] + j - 1]
+                             * sine[start[2] + k - 1] * ct;
                 double diff = fabs(u[idx(i, j, k)] - exact);
                 if (diff > error) error = diff;
-                if (diff > err_in) {
-                    err_in = diff;
-                    g_best[0] = gi; g_best[1] = gj; g_best[2] = gk;
-                    n_best = layer;
-                }
             }
     return error;
 }
@@ -166,8 +158,8 @@ int main(int args, char **argv) {
                 curr[q] = prev[q] + tau*tau/2 * laplace(prev.data(), q, hx, hy, hz);
             }
 
-    double error = get_error(prev.data(), sine.data(), at, 0.0, 0);
-    error = std::max(error, get_error(curr.data(), sine.data(), at, tau, 1));
+    double error = get_error(prev.data(), sine.data(), at, 0.0);
+    error = std::max(error, get_error(curr.data(), sine.data(), at, tau));
 
     // u2, u3, ..., uK
     for (int step = 1; step < K; ++step) {
@@ -180,7 +172,7 @@ int main(int args, char **argv) {
                 }
         std::swap(prev, curr);
         std::swap(curr, next);
-        error = std::max(error, get_error(curr.data(), sine.data(), at, (step + 1) * tau, step + 1));
+        error = std::max(error, get_error(curr.data(), sine.data(), at, (step + 1) * tau));
     }
 
     double elapsed = MPI_Wtime() - t_start;
@@ -193,25 +185,6 @@ int main(int args, char **argv) {
     if (rank == 0) {
         printf("N=%d, L=(%g,%g,%g), procs=%d (%dx%dx%d), K=%d, tau=%.12e, elapsed=%.6f sec, max_error=%.12e\n",
                N, Lx, Ly, Lz, size, dims[0], dims[1], dims[2], K, tau, max_elapsed, max_error);
-    }
-
-    double err_max;
-    MPI_Allreduce(&err_in, &err_max, 1, MPI_DOUBLE, MPI_MAX, comm);
-
-    int cand = (err_in == err_max) ? rank : size;
-    int owner;
-    MPI_Allreduce(&cand, &owner, 1, MPI_INT, MPI_MIN, comm);
-
-    int info[4] = {g_best[0], g_best[1], g_best[2], n_best};
-    MPI_Bcast(info, 4, MPI_INT, owner, comm);
-
-    if (rank == 0) {
-        int c[3];
-        MPI_Cart_coords(comm, owner, 3, c);
-        printf("max inner error=%.12e: rank %d (coords %d,%d,%d), node (%d,%d,%d), "
-               "point (x,y,z)=(%.6f,%.6f,%.6f), layer n=%d, t=%.6e\n",
-               err_max, owner, c[0], c[1], c[2], info[0], info[1], info[2],
-               info[0] * hx, info[1] * hy, info[2] * hz, info[3], info[3] * tau);
     }
 
     for (int d = 0; d < 3; ++d) MPI_Type_free(&face[d]);
